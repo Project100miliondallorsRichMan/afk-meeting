@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# Deploy to Cloud Run (Claude API). Needs Secret Manager secret `anthropic-api-key`:
-#   printf '%s' "$ANTHROPIC_API_KEY" | gcloud secrets create anthropic-api-key --data-file=- --project <id>
-# Usage: scripts/deploy.sh <gcp-project-id> [region]
+# Deploy to Cloud Run with Vertex AI (no API key). Usage: scripts/deploy.sh <gcp-project-id> [region]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -9,19 +7,18 @@ PROJECT="${1:?usage: scripts/deploy.sh <gcp-project-id> [region]}"
 REGION="${2:-asia-northeast3}"
 SERVICE=afk-meeting
 
-# Cloud Run's default service account must read the secret.
+# Cloud Run runs as the default compute service account; it needs Vertex AI access.
 NUM="$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')"
-gcloud secrets add-iam-policy-binding anthropic-api-key --project "$PROJECT" \
+gcloud projects add-iam-policy-binding "$PROJECT" \
   --member "serviceAccount:${NUM}-compute@developer.gserviceaccount.com" \
-  --role roles/secretmanager.secretAccessor --quiet >/dev/null
+  --role roles/aiplatform.user --condition=None --quiet >/dev/null
 
 gcloud run deploy "$SERVICE" \
   --project "$PROJECT" \
   --region "$REGION" \
   --source . \
   --allow-unauthenticated \
-  --set-secrets ANTHROPIC_API_KEY=anthropic-api-key:latest \
-  --set-env-vars "ANTHROPIC_MODEL=${ANTHROPIC_MODEL:-claude-haiku-5-5}" \
+  --set-env-vars "GOOGLE_CLOUD_PROJECT=${PROJECT},GEMINI_MODEL=${GEMINI_MODEL:-gemini-3-flash-preview}" \
   --min-instances 1 \
   --quiet
 

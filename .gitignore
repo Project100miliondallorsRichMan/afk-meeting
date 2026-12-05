@@ -1,7 +1,12 @@
-.env*
 node_modules/
+.next/
+out/
+.env
+.env*
+!.env.example
+*.log
+.DS_Store
 .vercel/
 logs/
-.next/
 next-env.d.ts
 *.tsbuildinfo

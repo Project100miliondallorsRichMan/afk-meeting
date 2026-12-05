@@ -218,5 +218,15 @@
     "hourlyWage": 30000,
     "durationMin": 30,
     "expected": ""
+  },
+  {
+    "id": 23,
+    "category": "edge_case",
+    "domain": "경계입력-정수상한",
+    "agenda": "전사 워크숍 일정 및 운영 규칙 단순 안내",
+    "attendees": 1000,
+    "hourlyWage": 10000000,
+    "durationMin": 1440,
+    "expected": ""
   }
 ]

@@ -16,6 +16,7 @@ const VERDICTS = new Set(['meeting', 'async', 'email']);
 const STATIC = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/lib/cost.js': ['lib/cost.js', 'text/javascript; charset=utf-8'],
+  '/public/api.js': ['public/api.js', 'text/javascript; charset=utf-8'],
   '/public/result.js': ['public/result.js', 'text/javascript; charset=utf-8'],
   '/public/share.js': ['public/share.js', 'text/javascript; charset=utf-8'],
 };

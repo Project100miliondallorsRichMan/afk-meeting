@@ -178,6 +178,20 @@ describe('server HTTP API', () => {
     assert.equal(typeof body.error, 'string');
   });
 
+  it('GET /public/share.js is served as JavaScript', async () => {
+    const res = await fetch(`${baseUrl}/public/share.js`);
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type'), /javascript/);
+    assert.match(await res.text(), /export function decodeResult/);
+  });
+
+  it('GET /public/api.js is served as text/javascript', async () => {
+    const res = await fetch(`${baseUrl}/public/api.js`);
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type'), /^text\/javascript/);
+    assert.match(await res.text(), /export async function requestJudge/);
+  });
+
   it('returns 404 for unknown routes', async () => {
     const res = await fetch(`${baseUrl}/not-found`);
     assert.equal(res.status, 404);

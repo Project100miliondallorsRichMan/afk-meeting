@@ -1,4 +1,6 @@
 // Owner: role 3 (부가 기능). 모델 출력은 모두 textContent/value 로만 넣는다 (XSS 방지).
+import { buildShareUrl } from './share.js';
+
 const BADGE = {
   meeting: { text: '회의 필요', bg: '#fde8e8', fg: '#9b1c1c', icon: '●' },
   async: { text: '비동기로 대체', bg: '#e1f0ff', fg: '#1e429f', icon: '◆' },
@@ -63,7 +65,48 @@ export function renderResult(el, data) {
     save.style.cssText = 'margin:0;padding:.5rem .75rem;border-radius:8px;background:#fff8e1;font-weight:700;';
     card.append(save);
   }
-  card.append(reason, draft, row);
+  // 공유 링크: 결과 JSON 을 URL 해시에 담는다. 초안 복사와 상태 표시를 따로 둔다.
+  const linkBtn = h('button', { type: 'button' }, '링크 복사');
+  const linkStatus = h('span', { className: 'rc-link-status' });
+  linkStatus.setAttribute('role', 'status');
+  linkStatus.style.cssText = 'margin-left:.75rem;color:#03543f;';
+  const linkBox = h('input', { className: 'rc-link', type: 'text', readOnly: true, hidden: true });
+  linkBox.setAttribute('aria-label', '공유 링크');
+  linkBox.style.cssText = 'width:100%;box-sizing:border-box;font:inherit;padding:.5rem;margin-top:.5rem;';
+  const linkRow = h('div');
+  linkRow.append(linkBtn, linkStatus, linkBox);
+
+  let linkTimer;
+  const linkFlash = (msg, ms) => {
+    linkStatus.textContent = msg;
+    clearTimeout(linkTimer);
+    if (ms) linkTimer = setTimeout(() => { linkStatus.textContent = ''; }, ms);
+  };
+  linkBtn.onclick = async () => {
+    let url;
+    try {
+      url = buildShareUrl(data, location.href);
+    } catch {
+      linkStatus.style.color = '#9b1c1c';
+      linkFlash('이 결과는 링크로 만들 수 없어요.');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      linkBox.hidden = true;
+      linkStatus.style.color = '#03543f';
+      linkFlash('복사됨', 2000);
+    } catch {
+      linkBox.value = url;
+      linkBox.hidden = false;
+      linkBox.focus();
+      linkBox.select();
+      linkStatus.style.color = '#9b1c1c';
+      linkFlash('자동 복사가 막혀 있어요. 아래 링크를 직접 복사해 주세요.');
+    }
+  };
+
+  card.append(reason, draft, row, linkRow);
   el.replaceChildren(card);
   card.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }

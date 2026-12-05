@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test:unit": "node --experimental-strip-types --test tests/cost.test.ts",
+    "test": "node --experimental-strip-types --test tests/cost.test.ts tests/judge-fallback.test.ts",
+    "test:unit": "node --experimental-strip-types --test tests/cost.test.ts tests/judge-fallback.test.ts",
     "test:ai": "node scripts/eval-ai.mjs",
     "test:e2e": "node scripts/verify-e2e.mjs"
   },

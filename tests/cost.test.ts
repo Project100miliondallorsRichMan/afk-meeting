@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  MAX_ATTENDEES,
+  MAX_DURATION_MIN,
+  MAX_HOURLY_WAGE,
   calculateMeetingCost,
   formatKrw,
   formatTotalHours,
@@ -43,12 +46,49 @@ test("calculateMeetingCost: 소수점이 발생하는 경우(7명, 시급 25,000
   assert.deepEqual(res, { totalKrw: 116667, perPersonKrw: 16667 });
 });
 
-test("calculateMeetingCost: 음수, 0명, NaN은 오류 발생", () => {
+test("calculateMeetingCost: 상한 경계값(1000명, 10,000,000원, 1440분) 허용", () => {
+  const res = calculateMeetingCost({
+    attendees: MAX_ATTENDEES,
+    hourlyWage: MAX_HOURLY_WAGE,
+    durationMin: MAX_DURATION_MIN,
+  });
+  assert.equal(res.perPersonKrw, 240_000_000);
+  assert.equal(res.totalKrw, 240_000_000_000);
+});
+
+test("calculateMeetingCost: 음수, 0명, 소수, 상한 초과, NaN은 오류 발생", () => {
   assert.throws(() =>
     calculateMeetingCost({ attendees: 0, hourlyWage: 30000, durationMin: 60 })
   );
   assert.throws(() =>
+    calculateMeetingCost({
+      attendees: 1001,
+      hourlyWage: 30000,
+      durationMin: 60,
+    })
+  );
+  assert.throws(() =>
     calculateMeetingCost({ attendees: 3, hourlyWage: -100, durationMin: 60 })
+  );
+  assert.throws(() =>
+    calculateMeetingCost({
+      attendees: 3,
+      hourlyWage: 30000.5,
+      durationMin: 60,
+    })
+  );
+  assert.throws(() =>
+    calculateMeetingCost({
+      attendees: 3,
+      hourlyWage: 10_000_001,
+      durationMin: 60,
+    })
+  );
+  assert.throws(() =>
+    calculateMeetingCost({ attendees: 3, hourlyWage: 30000, durationMin: 30.5 })
+  );
+  assert.throws(() =>
+    calculateMeetingCost({ attendees: 3, hourlyWage: 30000, durationMin: 1441 })
   );
   assert.throws(() =>
     calculateMeetingCost({
@@ -59,7 +99,7 @@ test("calculateMeetingCost: 음수, 0명, NaN은 오류 발생", () => {
   );
 });
 
-test("validateJudgeInput: 정상 입력 통과", () => {
+test("validateJudgeInput: 정상 입력 및 경계값 통과", () => {
   const res = validateJudgeInput({
     agenda: "  신규 기능 출시 일정 논의  ",
     attendees: 6,
@@ -70,63 +110,39 @@ test("validateJudgeInput: 정상 입력 통과", () => {
   if (res.ok) {
     assert.equal(res.data.agenda, "신규 기능 출시 일정 논의");
   }
+
+  const maxEdge = validateJudgeInput({
+    agenda: "경계값 테스트",
+    attendees: 1000,
+    hourlyWage: 10_000_000,
+    durationMin: 1440,
+  });
+  assert.equal(maxEdge.ok, true);
 });
 
-test("validateJudgeInput: 빈 안건, 2000자 초과, 소수 참석자, 음수 시급, 0분 거부", () => {
-  assert.equal(
-    validateJudgeInput({
-      agenda: "   ",
-      attendees: 3,
-      hourlyWage: 30000,
-      durationMin: 30,
-    }).ok,
-    false
-  );
-  assert.equal(
-    validateJudgeInput({
-      agenda: "가".repeat(2001),
-      attendees: 3,
-      hourlyWage: 30000,
-      durationMin: 30,
-    }).ok,
-    false
-  );
-  assert.equal(
-    validateJudgeInput({
-      agenda: "테스트",
-      attendees: 2.5,
-      hourlyWage: 30000,
-      durationMin: 30,
-    }).ok,
-    false
-  );
-  assert.equal(
-    validateJudgeInput({
-      agenda: "테스트",
-      attendees: 2,
-      hourlyWage: -1,
-      durationMin: 30,
-    }).ok,
-    false
-  );
-  assert.equal(
-    validateJudgeInput({
-      agenda: "테스트",
-      attendees: 2,
-      hourlyWage: 30000,
-      durationMin: 0,
-    }).ok,
-    false
-  );
-  assert.equal(
-    validateJudgeInput({
-      agenda: "테스트",
-      attendees: "abc",
-      hourlyWage: 30000,
-      durationMin: 30,
-    }).ok,
-    false
-  );
+test("validateJudgeInput: 빈 안건, 2000자 초과, 소수/상한 초과 값 모두 한국어 오류로 거부", () => {
+  const invalidPayloads = [
+    { agenda: "   ", attendees: 3, hourlyWage: 30000, durationMin: 30 },
+    { agenda: "가".repeat(2001), attendees: 3, hourlyWage: 30000, durationMin: 30 },
+    { agenda: "테스트", attendees: 0, hourlyWage: 30000, durationMin: 30 },
+    { agenda: "테스트", attendees: 2.5, hourlyWage: 30000, durationMin: 30 },
+    { agenda: "테스트", attendees: 1001, hourlyWage: 30000, durationMin: 30 },
+    { agenda: "테스트", attendees: 2, hourlyWage: -1, durationMin: 30 },
+    { agenda: "테스트", attendees: 2, hourlyWage: 30000.5, durationMin: 30 },
+    { agenda: "테스트", attendees: 2, hourlyWage: 10_000_001, durationMin: 30 },
+    { agenda: "테스트", attendees: 2, hourlyWage: 30000, durationMin: 0 },
+    { agenda: "테스트", attendees: 2, hourlyWage: 30000, durationMin: 45.5 },
+    { agenda: "테스트", attendees: 2, hourlyWage: 30000, durationMin: 1441 },
+    { agenda: "테스트", attendees: "abc", hourlyWage: 30000, durationMin: 30 },
+  ];
+
+  for (const payload of invalidPayloads) {
+    const res = validateJudgeInput(payload);
+    assert.equal(res.ok, false, `Expected failure for ${JSON.stringify(payload)}`);
+    if (!res.ok) {
+      assert.match(res.error, /[가-힣]/);
+    }
+  }
 });
 
 test("formatKrw and formatTotalHours", () => {

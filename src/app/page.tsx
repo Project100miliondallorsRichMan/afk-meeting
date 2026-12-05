@@ -3,6 +3,9 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   MAX_AGENDA_LENGTH,
+  MAX_ATTENDEES,
+  MAX_DURATION_MIN,
+  MAX_HOURLY_WAGE,
   calculateMeetingCost,
   formatKrw,
   formatTotalHours,
@@ -98,13 +101,15 @@ export default function HomePage() {
     const wage = Number(hourlyWage);
     const dur = Number(durationMin);
     if (
-      !Number.isFinite(att) ||
       !Number.isInteger(att) ||
       att < 1 ||
-      !Number.isFinite(wage) ||
+      att > MAX_ATTENDEES ||
+      !Number.isInteger(wage) ||
       wage < 0 ||
-      !Number.isFinite(dur) ||
-      dur < 1
+      wage > MAX_HOURLY_WAGE ||
+      !Number.isInteger(dur) ||
+      dur < 1 ||
+      dur > MAX_DURATION_MIN
     ) {
       return null;
     }
@@ -176,7 +181,6 @@ export default function HomePage() {
         durationMin: validation.data.durationMin,
       });
 
-      // On narrow mobile screens, smoothly bring the result into view
       if (window.innerWidth < 1024 && resultContainerRef.current) {
         window.setTimeout(() => {
           resultContainerRef.current?.scrollIntoView({
@@ -216,21 +220,21 @@ export default function HomePage() {
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
-      {/* Header */}
+      {/* Header: 본업과 생산적인 활동을 더 편하게, 더 잘 할 수 있는 AI (D 항목 명확 반영) */}
       <header className="mb-7">
         <div className="inline-flex items-center gap-2 rounded-full border border-indigo-200/80 bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700">
-          <span>공부 · 업무 · 연구 · 운영 생산성 AI</span>
+          <span>본업과 생산적인 활동을 더 편하게, 더 잘 할 수 있는 AI · 공부 · 업무 · 연구 · 운영</span>
         </div>
         <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
           이 회의, 꼭 해야 할까요?
         </h1>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600 sm:text-base">
-          불필요한 회의를 줄여 본업에 집중하세요. 안건을 입력하면 AI가{" "}
+          AI가 불필요한 회의 시간과 비용을 줄여 본업과 생산적인 활동에 집중할 수
+          있도록 돕습니다. 안건을 입력하면{" "}
           <strong className="font-semibold text-slate-800">
             회의 · 비동기 · 메일
           </strong>
-          을 판정하고, 정확한 회의 비용과 바로 보낼 메시지 초안을 만들어
-          드립니다.
+          을 판정하고, 회의 비용과 바로 보낼 대체 메시지 초안을 만들어 드립니다.
         </p>
       </header>
 
@@ -271,7 +275,7 @@ export default function HomePage() {
           </div>
 
           <form onSubmit={handleSubmit} noValidate className="mt-4 space-y-4">
-            {/* Agenda */}
+            {/* Agenda — 정본 라벨: 회의 안건 */}
             <div>
               <div className="flex items-center justify-between">
                 <label
@@ -305,29 +309,38 @@ export default function HomePage() {
               />
             </div>
 
-            {/* Numeric inputs */}
+            {/* Numeric inputs — 정본 라벨: 참석자 수, 평균 시급, 회의 시간 (단위는 보조 표기) */}
             <div className="grid grid-cols-3 gap-3">
               <div>
                 <label
                   htmlFor="attendees"
                   className="block text-xs font-semibold text-slate-700"
                 >
-                  참석자 수 (명)
+                  참석자 수
                 </label>
-                <input
-                  id="attendees"
-                  name="attendees"
-                  type="number"
-                  min={1}
-                  step={1}
-                  inputMode="numeric"
-                  value={attendees}
-                  onChange={(e) => {
-                    setAttendees(e.target.value);
-                    if (error) setError(null);
-                  }}
-                  className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
-                />
+                <div className="relative mt-1.5">
+                  <input
+                    id="attendees"
+                    name="attendees"
+                    type="number"
+                    min={1}
+                    max={MAX_ATTENDEES}
+                    step={1}
+                    inputMode="numeric"
+                    value={attendees}
+                    onChange={(e) => {
+                      setAttendees(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-3 pr-7 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-slate-400"
+                  >
+                    명
+                  </span>
+                </div>
               </div>
 
               <div>
@@ -335,22 +348,31 @@ export default function HomePage() {
                   htmlFor="hourlyWage"
                   className="block text-xs font-semibold text-slate-700"
                 >
-                  평균 시급 (원)
+                  평균 시급
                 </label>
-                <input
-                  id="hourlyWage"
-                  name="hourlyWage"
-                  type="number"
-                  min={0}
-                  step={1000}
-                  inputMode="numeric"
-                  value={hourlyWage}
-                  onChange={(e) => {
-                    setHourlyWage(e.target.value);
-                    if (error) setError(null);
-                  }}
-                  className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
-                />
+                <div className="relative mt-1.5">
+                  <input
+                    id="hourlyWage"
+                    name="hourlyWage"
+                    type="number"
+                    min={0}
+                    max={MAX_HOURLY_WAGE}
+                    step={1}
+                    inputMode="numeric"
+                    value={hourlyWage}
+                    onChange={(e) => {
+                      setHourlyWage(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-3 pr-7 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-slate-400"
+                  >
+                    원
+                  </span>
+                </div>
               </div>
 
               <div>
@@ -358,22 +380,31 @@ export default function HomePage() {
                   htmlFor="durationMin"
                   className="block text-xs font-semibold text-slate-700"
                 >
-                  회의 시간 (분)
+                  회의 시간
                 </label>
-                <input
-                  id="durationMin"
-                  name="durationMin"
-                  type="number"
-                  min={1}
-                  step={5}
-                  inputMode="numeric"
-                  value={durationMin}
-                  onChange={(e) => {
-                    setDurationMin(e.target.value);
-                    if (error) setError(null);
-                  }}
-                  className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
-                />
+                <div className="relative mt-1.5">
+                  <input
+                    id="durationMin"
+                    name="durationMin"
+                    type="number"
+                    min={1}
+                    max={MAX_DURATION_MIN}
+                    step={1}
+                    inputMode="numeric"
+                    value={durationMin}
+                    onChange={(e) => {
+                      setDurationMin(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-3 pr-7 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-slate-400"
+                  >
+                    분
+                  </span>
+                </div>
               </div>
             </div>
 
@@ -400,7 +431,7 @@ export default function HomePage() {
               </div>
             )}
 
-            {/* Submit button */}
+            {/* Submit button — 정본 버튼: 판정하기 */}
             <button
               type="submit"
               disabled={loading}

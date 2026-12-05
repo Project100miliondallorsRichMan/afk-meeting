@@ -47,8 +47,13 @@ async function runTests() {
     { name: "too long agenda", body: { agenda: "가".repeat(2001), attendees: 3, hourlyWage: 30000, durationMin: 30 } },
     { name: "zero attendees", body: { agenda: "테스트", attendees: 0, hourlyWage: 30000, durationMin: 30 } },
     { name: "decimal attendees", body: { agenda: "테스트", attendees: 2.5, hourlyWage: 30000, durationMin: 30 } },
+    { name: "over max attendees", body: { agenda: "테스트", attendees: 1001, hourlyWage: 30000, durationMin: 30 } },
     { name: "negative wage", body: { agenda: "테스트", attendees: 3, hourlyWage: -1000, durationMin: 30 } },
+    { name: "decimal wage", body: { agenda: "테스트", attendees: 3, hourlyWage: 30000.5, durationMin: 30 } },
+    { name: "over max wage", body: { agenda: "테스트", attendees: 3, hourlyWage: 10000001, durationMin: 30 } },
     { name: "zero duration", body: { agenda: "테스트", attendees: 3, hourlyWage: 30000, durationMin: 0 } },
+    { name: "decimal duration", body: { agenda: "테스트", attendees: 3, hourlyWage: 30000, durationMin: 30.5 } },
+    { name: "over max duration", body: { agenda: "테스트", attendees: 3, hourlyWage: 30000, durationMin: 1441 } },
     { name: "non-numeric attendees", body: { agenda: "테스트", attendees: "abc", hourlyWage: 30000, durationMin: 30 } },
   ];
 

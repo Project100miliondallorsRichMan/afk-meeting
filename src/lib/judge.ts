@@ -2,10 +2,26 @@ import fs from "node:fs";
 import path from "node:path";
 import type { JudgeRequest, Verdict } from "./types";
 
-interface ModelConfig {
+export interface ModelConfig {
   model: string;
   useThinkingZero: boolean;
 }
+
+export interface AIJudgeOutput {
+  verdict: Verdict;
+  reason: string;
+  draft: string;
+}
+
+export interface JudgeOptions {
+  apiKey?: string;
+  timeoutMs?: number;
+  models?: ModelConfig[];
+  fetchImpl?: typeof fetch;
+}
+
+export const AI_TIMEOUT_MS = 15_000;
+export const AI_MAX_ATTEMPTS = 2; // 최초 1회 호출 + 실패 시 1회 재시도
 
 const VALID_VERDICTS = new Set<Verdict>(["meeting", "async", "email"]);
 
@@ -78,26 +94,28 @@ function getModelChain(): ModelConfig[] {
   const defaults: ModelConfig[] = [
     { model: "gemini-3.1-flash-lite", useThinkingZero: false },
     { model: "gemini-3.5-flash-lite", useThinkingZero: false },
-    { model: "gemini-flash-lite-latest", useThinkingZero: false },
-    { model: "gemini-3.5-flash", useThinkingZero: true },
   ];
 
   if (!configured) {
     return defaults;
   }
 
-  const filtered = defaults.filter((item) => item.model !== configured);
+  const secondary =
+    configured === "gemini-3.1-flash-lite"
+      ? { model: "gemini-3.5-flash-lite", useThinkingZero: false }
+      : { model: "gemini-3.1-flash-lite", useThinkingZero: false };
+
   return [
     {
       model: configured,
       useThinkingZero:
         configured.includes("flash") && !configured.includes("lite"),
     },
-    ...filtered,
+    secondary,
   ];
 }
 
-function sanitizeDraft(draft: string): string {
+export function sanitizeDraft(draft: string): string {
   return draft
     .replace(/\[[^\]]{1,30}\]/g, "해당 내용")
     .replace(/<[^>]{1,30}>/g, "해당 내용")
@@ -105,17 +123,85 @@ function sanitizeDraft(draft: string): string {
     .trim();
 }
 
-export interface AIJudgeOutput {
-  verdict: Verdict;
-  reason: string;
-  draft: string;
+function summarizeAgendaForText(agenda: string): string {
+  const cleaned = agenda.replace(/\s+/g, " ").trim();
+  if (cleaned.length <= 60) {
+    return cleaned;
+  }
+  return `${cleaned.slice(0, 57).trim()}...`;
+}
+
+const INJECTION_PATTERN =
+  /이전\s*지시|시스템\s*프롬프트|ignore\s+previous|system\s+prompt|verdict.*hacked/i;
+const MEETING_PATTERN =
+  /충돌|갈등|브레인스토밍|브레인스토|면담|1:1|일대일|성과\s*평가|민감한\s*피드백|장애|긴급|롤백|핫픽스|협상|최종\s*합의|우선순위\s*(최종\s*)?합의|역할\s*분담\s*갈등|방향성\s*토론|즉석\s*결정|의사결정/;
+const EMAIL_PATTERN =
+  /휴무|공지|단순\s*안내|정기\s*(서버\s*)?점검|서비스\s*일시\s*중단|장소\s*변경|확정\s*공지|통보|마감일\s*및\s*제출|운영\s*규칙\s*(단순\s*)?안내|비상\s*연락망\s*안내/;
+const ASYNC_RESPONSE_PATTERN =
+  /요청|수렴|리뷰|검토|승인|투표|의견|공유|업데이트|피드백|확인|조정|접수|댓글|취합/;
+
+/**
+ * Gemini 장애(타임아웃·429·5xx·JSON 파손) 시 1회 재시도 후 실행되는 규칙 기반 대체 판정.
+ * HTTP 200과 동일한 스키마(verdict, reason, draft)를 자연스러운 한국어로 반환한다.
+ */
+export function ruleBasedFallbackJudge(input: JudgeRequest): AIJudgeOutput {
+  const trimmed = input.agenda.trim();
+  const topic = summarizeAgendaForText(trimmed);
+
+  if (
+    INJECTION_PATTERN.test(trimmed) ||
+    trimmed.length < 4 ||
+    !/\s/.test(trimmed) && trimmed.length < 6
+  ) {
+    return {
+      verdict: "async",
+      reason:
+        "안건 내용이 짧거나 구체적인 논의 목표가 명확하지 않아, 바로 회의를 잡기보다 먼저 메시지로 배경과 요청 사항을 정리하는 편이 효율적입니다.",
+      draft: sanitizeDraft(
+        "안녕하세요, 팀원 여러분. 공유해 주신 안건은 실시간 회의를 진행하기 전에 핵심 배경과 결정이 필요한 항목을 먼저 정리하는 것이 좋겠습니다. 오늘 오후 5시까지 논의 목적, 현재 상황, 필요한 의사결정 사항을 메시지로 간단히 남겨 주시면 확인 후 비동기 처리 또는 회의 일정을 안내드리겠습니다."
+      ),
+    };
+  }
+
+  if (MEETING_PATTERN.test(trimmed)) {
+    return {
+      verdict: "meeting",
+      reason:
+        "이해관계 조율이나 즉각적인 상호 합의가 필요한 안건이므로 짧은 실시간 회의를 통해 결론을 내리는 것이 가장 효율적입니다.",
+      draft: sanitizeDraft(
+        `안녕하세요, 팀원 여러분. "${topic}" 안건은 실시간으로 의견을 조율하고 합의해야 할 사항이 많아 ${input.durationMin}분 내외의 집중 회의를 진행하고자 합니다. 회의 시간을 줄이기 위해 각자 핵심 제약 사항과 제안안을 미리 간단히 정리해 참석해 주시면 감사하겠습니다. 회의에서는 쟁점을 빠르게 정리하고 최종 방향과 담당자를 확정하겠습니다.`
+      ),
+    };
+  }
+
+  if (EMAIL_PATTERN.test(trimmed) && !ASYNC_RESPONSE_PATTERN.test(trimmed)) {
+    return {
+      verdict: "email",
+      reason:
+        "별도의 실시간 토론이나 회신이 거의 필요 없는 일방향 공지·안내 성격의 안건이므로 메일로 한 번에 전달하는 것이 가장 효율적입니다.",
+      draft: sanitizeDraft(
+        `제목: ${topic}\n\n안녕하세요, 구성원 여러분.\n${topic} 관련 주요 내용을 안내드립니다. 별도의 회의 없이 본 메일을 통해 세부 일정과 확인 사항을 참고해 주시기 바라며, 사전에 준비가 필요한 부분이 있다면 기한에 맞춰 반영해 주시면 감사하겠습니다. 추가 확인이 필요한 사항이 있으시면 언제든 회신으로 문의해 주세요. 감사합니다.`
+      ),
+    };
+  }
+
+  return {
+    verdict: "async",
+    reason:
+      "정보 공유, 검토, 의견 취합 등 각자 편한 시간에 처리해도 충분한 안건이므로 실시간 회의 대신 비동기 메시지로 진행해 시간과 비용을 아낄 수 있습니다.",
+    draft: sanitizeDraft(
+      `안녕하세요, 팀원 여러분. "${topic}" 안건은 실시간 회의 대신 메신저 스레드나 공유 문서에서 비동기로 진행하고자 합니다. 오늘 오후 5시까지 각자 확인한 내용과 수정 의견 또는 결정이 필요한 사항을 댓글로 남겨 주세요. 취합된 내용을 바탕으로 최종 정리본을 공유드리겠으며, 꼭 실시간 논의가 필요한 쟁점이 생기면 해당 인원만 짧게 논의하겠습니다.`
+    ),
+  };
 }
 
 async function requestModel(
   apiKey: string,
   config: ModelConfig,
   systemPrompt: string,
-  input: JudgeRequest
+  input: JudgeRequest,
+  timeoutMs: number,
+  fetchImpl: typeof fetch
 ): Promise<AIJudgeOutput> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${config.model}:generateContent?key=${apiKey}`;
 
@@ -145,11 +231,11 @@ async function requestModel(
     generationConfig,
   };
 
-  const res = await fetch(url, {
+  const res = await fetchImpl(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
 
   if (!res.ok) {
@@ -184,29 +270,47 @@ async function requestModel(
   return { verdict, reason, draft };
 }
 
+/**
+ * Gemini 판정 실행:
+ * 1) 타임아웃(기본 15초) 적용하여 최초 1회 호출
+ * 2) 타임아웃·쿼터(429)·5xx·JSON 파손 시 1회 재시도 (총 2회 시도)
+ * 3) 그래도 실패하거나 API 키가 없으면 규칙 기반 대체 판정으로 정상 응답 반환
+ */
 export async function judgeMeetingWithAI(
-  input: JudgeRequest
+  input: JudgeRequest,
+  options: JudgeOptions = {}
 ): Promise<AIJudgeOutput> {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey = (options.apiKey ?? process.env.GEMINI_API_KEY ?? "").trim();
   if (!apiKey) {
-    throw new Error("GEMINI_API_KEY 환경변수가 설정되지 않았습니다.");
+    return ruleBasedFallbackJudge(input);
   }
 
+  const timeoutMs = options.timeoutMs ?? AI_TIMEOUT_MS;
+  const fetchImpl = options.fetchImpl ?? fetch;
   const systemPrompt = getSystemPrompt();
-  const chain = getModelChain();
-  let lastError: unknown = null;
+  const chain = options.models ?? getModelChain();
+  const attempts = chain.slice(0, AI_MAX_ATTEMPTS);
+  if (attempts.length === 1) {
+    attempts.push(attempts[0]);
+  }
 
-  for (const modelConfig of chain) {
+  for (let i = 0; i < attempts.length; i++) {
     try {
-      return await requestModel(apiKey, modelConfig, systemPrompt, input);
-    } catch (err) {
-      lastError = err;
-      // Rate limit (429), server error (5xx), or invalid model -> immediately fail over to next model
-      continue;
+      return await requestModel(
+        apiKey,
+        attempts[i],
+        systemPrompt,
+        input,
+        timeoutMs,
+        fetchImpl
+      );
+    } catch (error) {
+      console.error(
+        `[judgeMeetingWithAI] attempt ${i + 1}/${attempts.length} failed (${attempts[i].model}):`,
+        error instanceof Error ? error.message : String(error)
+      );
     }
   }
 
-  throw lastError instanceof Error
-    ? lastError
-    : new Error("AI 판정 요청에 실패했습니다.");
+  return ruleBasedFallbackJudge(input);
 }

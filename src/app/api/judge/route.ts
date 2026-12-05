@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { calculateMeetingCost, validateJudgeInput } from "@/lib/cost";
-import { judgeMeetingWithAI } from "@/lib/judge";
+import { judgeMeetingWithAI, ruleBasedFallbackJudge } from "@/lib/judge";
 import type { JudgeResponse } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -39,13 +39,14 @@ export async function POST(request: Request) {
     };
     return NextResponse.json(response, { status: 200 });
   } catch (error) {
-    console.error("[/api/judge] AI error:", error);
-    return NextResponse.json(
-      {
-        error:
-          "AI 판정 중 일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
-      },
-      { status: 500 }
-    );
+    console.error("[/api/judge] unexpected error, using rule fallback:", error);
+    const fallbackResult = ruleBasedFallbackJudge(input);
+    const response: JudgeResponse = {
+      verdict: fallbackResult.verdict,
+      reason: fallbackResult.reason,
+      cost,
+      draft: fallbackResult.draft,
+    };
+    return NextResponse.json(response, { status: 200 });
   }
 }

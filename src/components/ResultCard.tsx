@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatKrw, formatTotalHours } from "@/lib/cost";
 import type { JudgeResponse, Verdict } from "@/lib/types";
 
@@ -64,37 +64,69 @@ export function ResultCard({
     "idle"
   );
   const draftRef = useRef<HTMLTextAreaElement | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
   const meta = VERDICT_META[result.verdict];
   const totalTimeLabel = formatTotalHours(attendees, durationMin);
   const monthlySavingKrw = result.cost.totalKrw * 4;
+
+  useEffect(() => {
+    setCopyStatus("idle");
+    setLinkStatus("idle");
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, [result.draft]);
+
+  function selectDraftText() {
+    const el = draftRef.current;
+    if (!el) return;
+    el.focus();
+    el.select();
+    try {
+      el.setSelectionRange(0, el.value.length);
+    } catch {
+      // Some environments do not support setSelectionRange on readonly controls
+    }
+  }
+
+  function showCopiedBriefly() {
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    setCopyStatus("copied");
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopyStatus("idle");
+      copyTimerRef.current = null;
+    }, 2000);
+  }
 
   async function handleCopyDraft() {
     try {
       if (navigator.clipboard && window.isSecureContext) {
         await navigator.clipboard.writeText(result.draft);
-        setCopyStatus("copied");
-        window.setTimeout(() => setCopyStatus("idle"), 2000);
+        showCopiedBriefly();
         return;
       }
       throw new Error("Clipboard API unavailable");
     } catch {
       try {
-        if (draftRef.current) {
-          draftRef.current.focus();
-          draftRef.current.select();
-          const copied = document.execCommand("copy");
-          if (copied) {
-            setCopyStatus("copied");
-            window.setTimeout(() => setCopyStatus("idle"), 2000);
-            return;
-          }
+        selectDraftText();
+        const copied =
+          typeof document.execCommand === "function" &&
+          document.execCommand("copy");
+        if (copied) {
+          showCopiedBriefly();
+          return;
         }
       } catch {
         // Fall through to manual copy guidance
       }
-      if (draftRef.current) {
-        draftRef.current.focus();
-        draftRef.current.select();
+      selectDraftText();
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
       }
       setCopyStatus("fallback");
     }
@@ -184,7 +216,7 @@ export function ResultCard({
         ) : (
           <p className="mt-2 border-t border-current/10 pt-2 text-xs opacity-90">
             실시간 논의가 꼭 필요한 안건입니다. 아래 사전 준비 안내를 먼저
-            공유하면 회의 시간을 줄이고 결론에 더 빨리 도달할 수 있습니다.
+            공유하면 회의 시간을 줄이고 본업 집중 시간을 지킬 수 있습니다.
           </p>
         )}
       </div>
@@ -208,7 +240,10 @@ export function ResultCard({
           <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
             {meta.draftTitle}
           </h3>
-          <div className="flex items-center gap-2.5">
+          <div
+            className="flex items-center gap-2.5"
+            data-copy-status={copyStatus}
+          >
             {copyStatus === "copied" && (
               <span
                 role="status"

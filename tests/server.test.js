@@ -2,8 +2,7 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 
 // Must be set before server.js reads them at import time.
-process.env.GOOGLE_CLOUD_PROJECT = 'test-project';
-process.env.GOOGLE_ACCESS_TOKEN = 'fake-test-token';
+process.env.ANTHROPIC_API_KEY = 'fake-test-key';
 const { server } = await import('../server.js');
 
 const origFetch = globalThis.fetch;
@@ -14,7 +13,8 @@ let geminiHandler = null;
 function geminiJsonResponse(payload, status = 200) {
   return new Response(
     JSON.stringify({
-      candidates: [{ content: { parts: [{ text: JSON.stringify(payload) }] } }],
+      stop_reason: 'end_turn',
+      content: [{ type: 'text', text: JSON.stringify(payload) }],
     }),
     { status, headers: { 'content-type': 'application/json' } },
   );
@@ -24,9 +24,9 @@ describe('server HTTP API', () => {
   before(async () => {
     globalThis.fetch = async (url, init) => {
       const target = typeof url === 'string' ? url : url?.url || String(url);
-      if (target.startsWith('https://aiplatform.googleapis.com/v1/projects/test-project/')) {
-        assert.equal(init.headers.authorization, 'Bearer fake-test-token');
-        if (!geminiHandler) throw new Error('unexpected Gemini call');
+      if (target === 'https://api.anthropic.com/v1/messages') {
+        assert.equal(init.headers['x-api-key'], 'fake-test-key');
+        if (!geminiHandler) throw new Error('unexpected Claude call');
         return geminiHandler(target, init);
       }
       return origFetch(url, init);
@@ -138,7 +138,7 @@ describe('server HTTP API', () => {
     assert.equal(typeof body.error, 'string');
   });
 
-  it('POST /api/judge returns 502 when Gemini returns an HTTP error', async () => {
+  it('POST /api/judge returns 502 when Claude returns an HTTP error', async () => {
     geminiHandler = async () => new Response('upstream error', { status: 500 });
 
     const res = await fetch(`${baseUrl}/api/judge`, {
@@ -156,7 +156,7 @@ describe('server HTTP API', () => {
     assert.equal(typeof body.error, 'string');
   });
 
-  it('POST /api/judge returns 502 when Gemini returns an invalid verdict', async () => {
+  it('POST /api/judge returns 502 when Claude returns an invalid verdict', async () => {
     geminiHandler = async () =>
       geminiJsonResponse({
         verdict: 'slack',

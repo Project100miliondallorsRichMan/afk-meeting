@@ -2,16 +2,22 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { calcCost } from './lib/cost.js';
-import { SYSTEM_PROMPT, RESPONSE_SCHEMA, buildUserMessage } from './lib/prompt.js';
+import { SYSTEM_PROMPT, buildUserMessage } from './lib/prompt.js';
 
 const ROOT = import.meta.dirname;
-const MODEL = process.env.GEMINI_MODEL || 'gemini-3-flash-preview';
-const PROJECT = process.env.GOOGLE_CLOUD_PROJECT;
-const LOCATION = process.env.VERTEX_LOCATION || 'global';
-const VERDICTS = new Set(['meeting', 'async', 'email']);
+const MODEL = process.env.ANTHROPIC_MODEL || 'claude-haiku-5-5';
+const VERDICTS = ['meeting', 'async', 'email'];
+const OUTPUT_SCHEMA = {
+  type: 'object',
+  properties: {
+    verdict: { type: 'string', enum: VERDICTS },
+    reason: { type: 'string' },
+    draft: { type: 'string' },
+  },
+  required: ['verdict', 'reason', 'draft'],
+  additionalProperties: false,
+};
 // Whitelist instead of a static dir: no path traversal possible.
 const STATIC = {
   '/': ['index.html', 'text/html; charset=utf-8'],
@@ -29,44 +35,27 @@ export function validate(b) {
   return null;
 }
 
-let cachedToken = { value: '', exp: 0 };
-// Cloud Run: service account token from the metadata server. Local: gcloud login.
-async function accessToken() {
-  if (process.env.GOOGLE_ACCESS_TOKEN) return process.env.GOOGLE_ACCESS_TOKEN;
-  if (Date.now() < cachedToken.exp) return cachedToken.value;
-  try {
-    const r = await fetch('http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token', {
-      headers: { 'Metadata-Flavor': 'Google' },
-      signal: AbortSignal.timeout(2000),
-    });
-    if (!r.ok) throw new Error(`metadata ${r.status}`);
-    const t = await r.json();
-    cachedToken = { value: t.access_token, exp: Date.now() + (t.expires_in - 60) * 1000 };
-  } catch {
-    const { stdout } = await promisify(execFile)('gcloud', ['auth', 'print-access-token']);
-    cachedToken = { value: stdout.trim(), exp: Date.now() + 30 * 60 * 1000 };
-  }
-  return cachedToken.value;
-}
-
-async function askGemini(input) {
-  if (!PROJECT) throw new Error('GOOGLE_CLOUD_PROJECT is not set');
-  const host = LOCATION === 'global' ? 'aiplatform.googleapis.com' : `${LOCATION}-aiplatform.googleapis.com`;
-  const url = `https://${host}/v1/projects/${PROJECT}/locations/${LOCATION}/publishers/google/models/${MODEL}:generateContent`;
-  const res = await fetch(url, {
+async function askClaude(input) {
+  const key = process.env.ANTHROPIC_API_KEY;
+  if (!key) throw new Error('ANTHROPIC_API_KEY is not set');
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${await accessToken()}` },
+    headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
     signal: AbortSignal.timeout(25000),
     body: JSON.stringify({
-      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-      contents: [{ role: 'user', parts: [{ text: buildUserMessage(input) }] }],
-      generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: RESPONSE_SCHEMA },
+      model: MODEL,
+      max_tokens: 4000,
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: OUTPUT_SCHEMA } },
+      system: SYSTEM_PROMPT,
+      messages: [{ role: 'user', content: buildUserMessage(input) }],
     }),
   });
-  if (!res.ok) throw new Error(`Gemini ${res.status}: ${(await res.text()).slice(0, 300)}`);
-  const text = (await res.json()).candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!res.ok) throw new Error(`Claude ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  const msg = await res.json();
+  if (msg.stop_reason === 'refusal') throw new Error('Claude refused');
+  const text = msg.content?.find((b) => b.type === 'text')?.text;
   const out = JSON.parse(text);
-  if (!VERDICTS.has(out.verdict) || typeof out.reason !== 'string' || typeof out.draft !== 'string') {
+  if (!VERDICTS.includes(out.verdict) || typeof out.reason !== 'string' || typeof out.draft !== 'string') {
     throw new Error(`Bad model output: ${text?.slice(0, 300)}`);
   }
   return { verdict: out.verdict, reason: out.reason, draft: out.draft };
@@ -97,7 +86,7 @@ export const server = http.createServer(async (req, res) => {
       try { body = await readJson(req); } catch { return send(res, 400, { error: '요청 형식이 올바르지 않습니다.' }); }
       const err = validate(body);
       if (err) return send(res, 400, { error: err });
-      const ai = await askGemini(body);
+      const ai = await askClaude(body);
       return send(res, 200, { ...ai, cost: calcCost(body) });
     }
     if (req.method === 'GET' && STATIC[path]) {

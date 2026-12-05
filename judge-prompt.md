@@ -2,7 +2,7 @@
 
 > 아래 `SYSTEM_PROMPT` 본문을 Gemini API의 `systemInstruction`으로 그대로 사용한다.
 > 권장 설정: `temperature: 0`, `responseMimeType: "application/json"`, `responseSchema` 적용 (`verdict`, `reason`, `draft` 3개 필드 필수).
-> 장애 복구 규칙(`00-공통.md` 정본): 호출당 **15초 타임아웃** 적용 → 타임아웃·429·5xx·JSON 파손 시 **1회 재시도** → 재시도 실패 시 **규칙 기반 대체 판정**으로 HTTP 200·동일 스키마(`verdict`, `reason`, `cost`, `draft`)를 반환한다.
+> 장애 복구 규칙(`00-공통.md` 정본): 호출당 **9초 타임아웃** 적용 → 타임아웃·429·5xx·JSON 파손 시 **1회 재시도** → 재시도 실패 시 **규칙 기반 대체 판정**으로 HTTP 200·동일 스키마(`verdict`, `reason`, `cost`, `draft`)를 반환한다.
 > 입력 숫자 정본: `attendees`(1~1,000 정수), `hourlyWage`(0~10,000,000 정수), `durationMin`(1~1,440 정수).
 
 ## SYSTEM_PROMPT

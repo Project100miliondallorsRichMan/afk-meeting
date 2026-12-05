@@ -20,7 +20,7 @@ export interface JudgeOptions {
   fetchImpl?: typeof fetch;
 }
 
-export const AI_TIMEOUT_MS = 15_000;
+export const AI_TIMEOUT_MS = 9_000; // 2회 시도해도 최악 약 18초 (이슈 #3: 20초 이내)
 export const AI_MAX_ATTEMPTS = 2; // 최초 1회 호출 + 실패 시 1회 재시도
 
 const VALID_VERDICTS = new Set<Verdict>(["meeting", "async", "email"]);
@@ -272,7 +272,7 @@ async function requestModel(
 
 /**
  * Gemini 판정 실행:
- * 1) 타임아웃(기본 15초) 적용하여 최초 1회 호출
+ * 1) 타임아웃(기본 9초) 적용하여 최초 1회 호출
  * 2) 타임아웃·쿼터(429)·5xx·JSON 파손 시 1회 재시도 (총 2회 시도)
  * 3) 그래도 실패하거나 API 키가 없으면 규칙 기반 대체 판정으로 정상 응답 반환
  */
@@ -282,6 +282,7 @@ export async function judgeMeetingWithAI(
 ): Promise<AIJudgeOutput> {
   const apiKey = (options.apiKey ?? process.env.GEMINI_API_KEY ?? "").trim();
   if (!apiKey) {
+    console.warn("[judge] source=fallback reason=no-api-key");
     return ruleBasedFallbackJudge(input);
   }
 
@@ -296,7 +297,7 @@ export async function judgeMeetingWithAI(
 
   for (let i = 0; i < attempts.length; i++) {
     try {
-      return await requestModel(
+      const result = await requestModel(
         apiKey,
         attempts[i],
         systemPrompt,
@@ -304,6 +305,9 @@ export async function judgeMeetingWithAI(
         timeoutMs,
         fetchImpl
       );
+      // One greppable line per request so Cloud Run logs show whether the real AI answered.
+      console.log(`[judge] source=ai model=${attempts[i].model} attempt=${i + 1}`);
+      return result;
     } catch (error) {
       console.error(
         `[judgeMeetingWithAI] attempt ${i + 1}/${attempts.length} failed (${attempts[i].model}):`,
@@ -312,5 +316,6 @@ export async function judgeMeetingWithAI(
     }
   }
 
+  console.warn(`[judge] source=fallback reason=ai-failed attempts=${attempts.length}`);
   return ruleBasedFallbackJudge(input);
 }

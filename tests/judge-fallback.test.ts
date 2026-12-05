@@ -34,8 +34,8 @@ const SAMPLE_EMAIL: JudgeRequest = {
   durationMin: 15,
 };
 
-test("AI 실패 복구 상수: 타임아웃 15초, 최대 시도 2회(최초 1회 + 재시도 1회)", () => {
-  assert.equal(AI_TIMEOUT_MS, 15_000);
+test("AI 실패 복구 상수: 타임아웃 9초, 최대 시도 2회(최초 1회 + 재시도 1회)", () => {
+  assert.equal(AI_TIMEOUT_MS, 9_000);
   assert.equal(AI_MAX_ATTEMPTS, 2);
 });
 

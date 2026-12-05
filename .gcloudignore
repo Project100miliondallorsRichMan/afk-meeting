@@ -1,5 +1,6 @@
 # Never upload secrets to Cloud Build.
 .env
+.env.*
 .git
 .gitignore
 node_modules

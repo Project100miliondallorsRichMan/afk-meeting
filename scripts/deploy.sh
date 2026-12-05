@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploy to Cloud Run. Usage: scripts/deploy.sh dev|prod [region]
 #   prod = judging project (the URL submitted to the judges), dev = team testing.
-# Reads GEMINI_API_KEY from .env without printing it.
+# Reads GEMINI_API_KEY from .env.dev or .env.prod (separate keys, separate quotas) without printing it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -13,9 +13,10 @@ esac
 REGION="${2:-asia-northeast3}"
 SERVICE=afk-meeting
 
-[ -f .env ] || { echo ".env not found (needs GEMINI_API_KEY=...)" >&2; exit 1; }
-KEY="$(grep -E '^GEMINI_API_KEY=' .env | head -1 | cut -d= -f2-)"
-[ -n "$KEY" ] || { echo "GEMINI_API_KEY missing in .env" >&2; exit 1; }
+ENV_SRC=".env.$1"
+[ -f "$ENV_SRC" ] || { echo "$ENV_SRC not found (needs GEMINI_API_KEY=...)" >&2; exit 1; }
+KEY="$(grep -E '^GEMINI_API_KEY=' "$ENV_SRC" | head -1 | cut -d= -f2-)"
+[ -n "$KEY" ] || { echo "GEMINI_API_KEY missing in $ENV_SRC" >&2; exit 1; }
 
 # Pass the key through a temp file, not the command line, so it never shows in ps.
 ENVFILE="$(mktemp)"

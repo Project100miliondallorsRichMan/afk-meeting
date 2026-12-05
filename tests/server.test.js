@@ -1,12 +1,9 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-
-// Must be set before server.js reads them at import time.
-process.env.GOOGLE_CLOUD_PROJECT = 'test-project';
-process.env.GOOGLE_ACCESS_TOKEN = 'fake-test-token';
-const { server } = await import('../server.js');
+import { server } from '../server.js';
 
 const origFetch = globalThis.fetch;
+const origKey = process.env.GEMINI_API_KEY;
 
 let baseUrl = '';
 let geminiHandler = null;
@@ -22,10 +19,10 @@ function geminiJsonResponse(payload, status = 200) {
 
 describe('server HTTP API', () => {
   before(async () => {
+    process.env.GEMINI_API_KEY = 'fake-test-key';
     globalThis.fetch = async (url, init) => {
       const target = typeof url === 'string' ? url : url?.url || String(url);
-      if (target.startsWith('https://aiplatform.googleapis.com/v1/projects/test-project/')) {
-        assert.equal(init.headers.authorization, 'Bearer fake-test-token');
+      if (target.startsWith('https://generativelanguage.googleapis.com/')) {
         if (!geminiHandler) throw new Error('unexpected Gemini call');
         return geminiHandler(target, init);
       }
@@ -43,6 +40,8 @@ describe('server HTTP API', () => {
 
   after(async () => {
     globalThis.fetch = origFetch;
+    if (origKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = origKey;
     await new Promise((resolve) => server.close(resolve));
   });
 

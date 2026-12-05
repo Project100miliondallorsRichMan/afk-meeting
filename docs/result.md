@@ -26,15 +26,15 @@
   - `node --check scripts/eval.js` 통과
   - `tests/testcases.json` JSON 파싱 및 스키마/길이 검증 완료 (22개 케이스, 최대 안건 길이 1,355자 ≤ 2,000자)
   - `server.js`, `index.html`, `lib/cost.js`, `public/` 미수정 확인
-- **실제 API eval 실행 여부: 건너뜀 (`GEMINI_API_KEY` 미설정)**
-  - 현재 환경 변수에 `GEMINI_API_KEY`가 설정되어 있지 않아 `PORT=8081 node server.js` 및 `node scripts/eval.js` 실호출 평가는 건너뛰었습니다.
+- **실제 API eval 실행 여부: 아직 안 함**
+  - 작성 당시에는 AI 호출 수단이 없어 실호출 평가를 건너뛰었습니다. 이후 서버가 Vertex AI(API 키 없음)로 바뀌어 지금은 아래 방법으로 실행할 수 있습니다.
 
 ## 3. 실측 eval 실행 방법
-`GEMINI_API_KEY`가 설정된 환경에서 아래 순서로 실행하면 22개 × 3회(총 66회) 판정 결과표가 출력됩니다.
+서버는 Vertex AI를 사용하며 API 키가 필요 없습니다. 로컬에서는 `gcloud auth login`이 되어 있으면 그 권한으로 호출합니다. 아래 순서로 실행하면 22개 × 3회(총 66회) 판정 결과표가 출력됩니다.
 
 ```bash
 # 터미널 1: 서버 실행
-GEMINI_API_KEY="<your-key>" PORT=8081 node server.js
+GOOGLE_CLOUD_PROJECT=gdp-event-m2qm7k PORT=8081 node server.js
 
 # 터미널 2: 평가 실행
 node scripts/eval.js

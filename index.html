@@ -63,6 +63,7 @@
   <script type="module">
     import { renderResult } from '/public/result.js';
     import { readShareHash } from '/public/share.js';
+    import { requestJudge } from '/public/api.js';
     const $ = (id) => document.getElementById(id);
 
     // 공유 링크(#r=...)로 들어오면 입력 없이 결과 카드를 바로 보여 준다.
@@ -96,18 +97,12 @@
       // 새로 판정하면 이전 공유 결과의 해시를 지운다 (새로고침 시 옛 결과가 뜨지 않게).
       if (location.hash) history.replaceState(null, '', location.pathname + location.search);
       try {
-        const res = await fetch('/api/judge', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            agenda: $('agenda').value,
-            attendees: Number($('attendees').value),
-            hourlyWage: Number($('hourlyWage').value),
-            durationMin: Number($('durationMin').value),
-          }),
+        const data = await requestJudge({
+          agenda: $('agenda').value,
+          attendees: Number($('attendees').value),
+          hourlyWage: Number($('hourlyWage').value),
+          durationMin: Number($('durationMin').value),
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || '판정에 실패했습니다.');
         renderResult($('result'), data);
       } catch (err) {
         $('error').textContent = err.message || '판정에 실패했습니다. 다시 시도해 주세요.';

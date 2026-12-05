@@ -64,7 +64,7 @@ async function readJson(req) {
 export const server = http.createServer(async (req, res) => {
   const path = new URL(req.url, 'http://x').pathname;
   try {
-    if (req.method === 'GET' && path === '/healthz') {
+    if (req.method === 'GET' && path === '/health') {
       return send(res, 200, { ok: true });
     }
     if (req.method === 'POST' && path === '/api/judge') {

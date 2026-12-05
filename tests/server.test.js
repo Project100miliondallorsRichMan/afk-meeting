@@ -45,8 +45,8 @@ describe('server HTTP API', () => {
     await new Promise((resolve) => server.close(resolve));
   });
 
-  it('GET /healthz returns 200 { ok: true }', async () => {
-    const res = await fetch(`${baseUrl}/healthz`);
+  it('GET /health returns 200 { ok: true }', async () => {
+    const res = await fetch(`${baseUrl}/health`);
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), { ok: true });
   });

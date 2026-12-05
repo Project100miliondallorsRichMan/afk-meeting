@@ -2,15 +2,11 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { calcCost } from './lib/cost.js';
 import { SYSTEM_PROMPT, RESPONSE_SCHEMA, buildUserMessage } from './lib/prompt.js';
 
 const ROOT = import.meta.dirname;
-const MODEL = process.env.GEMINI_MODEL || 'gemini-3-flash-preview';
-const PROJECT = process.env.GOOGLE_CLOUD_PROJECT;
-const LOCATION = process.env.VERTEX_LOCATION || 'global';
+const MODEL = process.env.GEMINI_MODEL || 'gemini-flash-latest';
 const VERDICTS = new Set(['meeting', 'async', 'email']);
 // Whitelist instead of a static dir: no path traversal possible.
 const STATIC = {
@@ -31,33 +27,12 @@ export function validate(b) {
   return null;
 }
 
-let cachedToken = { value: '', exp: 0 };
-// Cloud Run: service account token from the metadata server. Local: gcloud login.
-async function accessToken() {
-  if (process.env.GOOGLE_ACCESS_TOKEN) return process.env.GOOGLE_ACCESS_TOKEN;
-  if (Date.now() < cachedToken.exp) return cachedToken.value;
-  try {
-    const r = await fetch('http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token', {
-      headers: { 'Metadata-Flavor': 'Google' },
-      signal: AbortSignal.timeout(2000),
-    });
-    if (!r.ok) throw new Error(`metadata ${r.status}`);
-    const t = await r.json();
-    cachedToken = { value: t.access_token, exp: Date.now() + (t.expires_in - 60) * 1000 };
-  } catch {
-    const { stdout } = await promisify(execFile)('gcloud', ['auth', 'print-access-token']);
-    cachedToken = { value: stdout.trim(), exp: Date.now() + 30 * 60 * 1000 };
-  }
-  return cachedToken.value;
-}
-
 async function askGemini(input) {
-  if (!PROJECT) throw new Error('GOOGLE_CLOUD_PROJECT is not set');
-  const host = LOCATION === 'global' ? 'aiplatform.googleapis.com' : `${LOCATION}-aiplatform.googleapis.com`;
-  const url = `https://${host}/v1/projects/${PROJECT}/locations/${LOCATION}/publishers/google/models/${MODEL}:generateContent`;
-  const res = await fetch(url, {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) throw new Error('GEMINI_API_KEY is not set');
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${await accessToken()}` },
+    headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
     signal: AbortSignal.timeout(25000),
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
@@ -91,7 +66,7 @@ async function readJson(req) {
 export const server = http.createServer(async (req, res) => {
   const path = new URL(req.url, 'http://x').pathname;
   try {
-    if (req.method === 'GET' && path === '/healthz') {
+    if (req.method === 'GET' && path === '/health') {
       return send(res, 200, { ok: true });
     }
     if (req.method === 'POST' && path === '/api/judge') {

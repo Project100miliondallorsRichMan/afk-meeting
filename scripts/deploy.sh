@@ -1,25 +1,35 @@
 #!/usr/bin/env bash
-# Deploy to Cloud Run with Vertex AI (no API key). Usage: scripts/deploy.sh <gcp-project-id> [region]
+# Deploy to Cloud Run. Usage: scripts/deploy.sh dev|prod [region]
+#   prod = judging project (the URL submitted to the judges), dev = team testing.
+# Reads GEMINI_API_KEY from .env without printing it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-PROJECT="${1:?usage: scripts/deploy.sh <gcp-project-id> [region]}"
+case "${1:-}" in
+  prod) PROJECT=gdp-event-m2qm7k; MIN=1 ;;        # warm instance so the judge robot never hits a cold start
+  dev)  PROJECT=afk-meeting-dev-12051623; MIN=0 ;; # scales to zero, costs nothing when idle
+  *) echo "usage: scripts/deploy.sh dev|prod [region]" >&2; exit 1 ;;
+esac
 REGION="${2:-asia-northeast3}"
 SERVICE=afk-meeting
 
-# Cloud Run runs as the default compute service account; it needs Vertex AI access.
-NUM="$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')"
-gcloud projects add-iam-policy-binding "$PROJECT" \
-  --member "serviceAccount:${NUM}-compute@developer.gserviceaccount.com" \
-  --role roles/aiplatform.user --condition=None --quiet >/dev/null
+[ -f .env ] || { echo ".env not found (needs GEMINI_API_KEY=...)" >&2; exit 1; }
+KEY="$(grep -E '^GEMINI_API_KEY=' .env | head -1 | cut -d= -f2-)"
+[ -n "$KEY" ] || { echo "GEMINI_API_KEY missing in .env" >&2; exit 1; }
+
+# Pass the key through a temp file, not the command line, so it never shows in ps.
+ENVFILE="$(mktemp)"
+trap 'rm -f "$ENVFILE"' EXIT
+printf 'GEMINI_API_KEY: "%s"\n' "$KEY" > "$ENVFILE"
+[ -n "${GEMINI_MODEL:-}" ] && printf 'GEMINI_MODEL: "%s"\n' "$GEMINI_MODEL" >> "$ENVFILE"
 
 gcloud run deploy "$SERVICE" \
   --project "$PROJECT" \
   --region "$REGION" \
   --source . \
   --allow-unauthenticated \
-  --set-env-vars "GOOGLE_CLOUD_PROJECT=${PROJECT},GEMINI_MODEL=${GEMINI_MODEL:-gemini-3-flash-preview}" \
-  --min-instances 1 \
+  --env-vars-file "$ENVFILE" \
+  --min-instances "$MIN" \
   --quiet
 
 gcloud run services describe "$SERVICE" --project "$PROJECT" --region "$REGION" --format='value(status.url)'

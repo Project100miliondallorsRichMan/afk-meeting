@@ -108,4 +108,5 @@ export function renderResult(el, data) {
 
   card.append(reason, draft, row, linkRow);
   el.replaceChildren(card);
+  card.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }

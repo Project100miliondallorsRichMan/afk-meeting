@@ -62,7 +62,22 @@
 
   <script type="module">
     import { renderResult } from '/public/result.js';
+    import { readShareHash } from '/public/share.js';
     const $ = (id) => document.getElementById(id);
+
+    // 공유 링크(#r=...)로 들어오면 입력 없이 결과 카드를 바로 보여 준다.
+    const showShared = () => {
+      const shared = readShareHash(location.hash);
+      if (shared.status === 'ok') {
+        $('error').textContent = '';
+        renderResult($('result'), shared.data);
+      } else if (shared.status === 'invalid') {
+        $('result').replaceChildren();
+        $('error').textContent = '공유 링크가 손상되어 결과를 불러오지 못했어요. 회의 정보를 입력해 새로 판정해 주세요.';
+      }
+    };
+    showShared();
+    window.addEventListener('hashchange', showShared);
 
     $('sample').onclick = () => {
       $('agenda').value = '이번 주 각 팀 진행 상황 공유 및 다음 주 일정 확인';
@@ -78,6 +93,8 @@
       btn.textContent = '판정 중…';
       $('error').textContent = '';
       $('result').innerHTML = '';
+      // 새로 판정하면 이전 공유 결과의 해시를 지운다 (새로고침 시 옛 결과가 뜨지 않게).
+      if (location.hash) history.replaceState(null, '', location.pathname + location.search);
       try {
         const res = await fetch('/api/judge', {
           method: 'POST',

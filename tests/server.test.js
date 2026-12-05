@@ -8,9 +8,9 @@ const { server } = await import('../server.js');
 const origFetch = globalThis.fetch;
 
 let baseUrl = '';
-let geminiHandler = null;
+let claudeHandler = null;
 
-function geminiJsonResponse(payload, status = 200) {
+function claudeJsonResponse(payload, status = 200) {
   return new Response(
     JSON.stringify({
       stop_reason: 'end_turn',
@@ -26,8 +26,8 @@ describe('server HTTP API', () => {
       const target = typeof url === 'string' ? url : url?.url || String(url);
       if (target === 'https://api.anthropic.com/v1/messages') {
         assert.equal(init.headers['x-api-key'], 'fake-test-key');
-        if (!geminiHandler) throw new Error('unexpected Claude call');
-        return geminiHandler(target, init);
+        if (!claudeHandler) throw new Error('unexpected Claude call');
+        return claudeHandler(target, init);
       }
       return origFetch(url, init);
     };
@@ -53,8 +53,8 @@ describe('server HTTP API', () => {
   });
 
   it('POST /api/judge returns 200 with verdict and calculated cost', async () => {
-    geminiHandler = async () =>
-      geminiJsonResponse({
+    claudeHandler = async () =>
+      claudeJsonResponse({
         verdict: 'async',
         reason: '진행 상황 공유는 비동기로 처리해도 충분합니다.',
         draft: '안녕하세요, 오늘 오후 5시까지 스레드에 진행 상황을 남겨 주세요.',
@@ -139,7 +139,7 @@ describe('server HTTP API', () => {
   });
 
   it('POST /api/judge returns 502 when Claude returns an HTTP error', async () => {
-    geminiHandler = async () => new Response('upstream error', { status: 500 });
+    claudeHandler = async () => new Response('upstream error', { status: 500 });
 
     const res = await fetch(`${baseUrl}/api/judge`, {
       method: 'POST',
@@ -157,8 +157,8 @@ describe('server HTTP API', () => {
   });
 
   it('POST /api/judge returns 502 when Claude returns an invalid verdict', async () => {
-    geminiHandler = async () =>
-      geminiJsonResponse({
+    claudeHandler = async () =>
+      claudeJsonResponse({
         verdict: 'slack',
         reason: '잘못된 판정값입니다.',
         draft: '초안입니다.',
